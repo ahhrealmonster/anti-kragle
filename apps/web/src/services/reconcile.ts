@@ -1,14 +1,17 @@
-import { loadCollectionFromCloud, reconcileCollection, syncCollectionToCloud } from '@anti-kragle/core';
-import { loadCollection, saveCollection } from './storage';
+import { loadCollectionFromCloud, syncCollectionToCloud } from '@anti-kragle/core';
+import type { CloudCollection } from '@anti-kragle/core';
 import { loadSyncQueue, removeSyncedEntries } from './syncQueue';
+
+/** Merges what the cloud holds into the live collection. */
+export type ApplyCloud = (cloud: CloudCollection) => void;
 
 let inFlight: Promise<void> | null = null;
 
 // Single-flight guard: concurrent triggers (interval + online + manual) await the
-// same run instead of interleaving load/save on the shared localStorage collection.
-export function reconcile(): Promise<void> {
+// same run instead of interleaving merges and queue sends.
+export function reconcile(applyCloud: ApplyCloud): Promise<void> {
   if (inFlight) return inFlight;
-  inFlight = doReconcile().finally(() => {
+  inFlight = doReconcile(applyCloud).finally(() => {
     inFlight = null;
   });
   return inFlight;
@@ -26,15 +29,21 @@ export function __resetReconcileForTests(): void {
   inFlight = null;
 }
 
-async function doReconcile(): Promise<void> {
-  const cloudResult = await loadCollectionFromCloud();
-  if (!cloudResult) return; // not configured or unauthenticated — no-op
+async function doReconcile(applyCloud: ApplyCloud): Promise<void> {
+  const cloud = await loadCollectionFromCloud();
+  // Resolving here would show "Backed up" when nothing was sent.
+  if (!cloud) throw new Error('not signed in');
 
-  const local = loadCollection();
-  const merged = reconcileCollection(local, cloudResult.items, cloudResult.tombstoneIds);
-  saveCollection(merged);
-
+  // The cloud has not seen the queued changes yet, so where the two disagree
+  // the queue is right: don't restore a pending delete or drop a pending re-add.
   const queue = loadSyncQueue();
+  const pendingDeletes = new Set(queue.flatMap(e => (e.type === 'delete' ? [e.itemId] : [])));
+  const pendingUpserts = new Set(queue.flatMap(e => (e.type === 'upsert' ? [e.item.id] : [])));
+  applyCloud({
+    items: cloud.items.filter(item => !pendingDeletes.has(item.id)),
+    tombstoneIds: cloud.tombstoneIds.filter(id => !pendingUpserts.has(id)),
+  });
+
   await syncCollectionToCloud(queue); // throws on network error — caller handles
   // Remove only the snapshot we actually sent; a mutation enqueued during the
   // await above has a different content key and is preserved for the next run.

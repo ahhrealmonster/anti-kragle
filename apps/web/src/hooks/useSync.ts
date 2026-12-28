@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SyncStatus } from '@anti-kragle/core';
 import { reconcile } from '../services/reconcile';
+import type { ApplyCloud } from '../services/reconcile';
 
 const SYNC_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
-export function useSync(sessionReady: boolean): {
+/** `applyCloud` must keep its identity between renders, or every render restarts the sync. */
+export function useSync(sessionReady: boolean, applyCloud: ApplyCloud): {
   status: SyncStatus;
   errorReason: string | null;
   triggerSync: () => void;
@@ -16,14 +18,14 @@ export function useSync(sessionReady: boolean): {
   const runSync = useCallback(async () => {
     setStatus('syncing');
     try {
-      await reconcile();
+      await reconcile(applyCloud);
       setErrorReason(null);
       setStatus('idle');
     } catch (err) {
       setErrorReason(err instanceof Error ? err.message : 'unknown');
       setStatus('error');
     }
-  }, []);
+  }, [applyCloud]);
 
   const startInterval = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);

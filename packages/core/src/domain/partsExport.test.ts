@@ -69,9 +69,10 @@ describe('partsToLDR', () => {
     expect(ldr).toContain('1 16 ');
   });
 
-  it('references the 3024 plate part', () => {
-    const ldr = partsToLDR([part1]);
-    expect(ldr).toContain('3024.dat');
+  it('references each part by its own number', () => {
+    const ldr = partsToLDR([part1, part2]);
+    expect(ldr).toContain(` ${part1.partNum}.dat`);
+    expect(ldr).toContain(` ${part2.partNum}.dat`);
   });
 
   it('includes a totals comment at the end', () => {

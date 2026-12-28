@@ -107,6 +107,11 @@ describe('storage service', () => {
       expect(loadCollection()).toHaveLength(1);
     });
 
+    it.each(['set', 'minifig', 'part'] as const)('keeps an item of type %s', (type) => {
+      saveCollection([{ ...baseItem, type }]);
+      expect(loadCollection()).toHaveLength(1);
+    });
+
     it('accepts an item without a missingPartsList field (undefined)', () => {
       localStorage.setItem(storageKey, JSON.stringify([baseItem]));
       expect(loadCollection()).toHaveLength(1);

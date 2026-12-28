@@ -64,7 +64,7 @@ export function partsToLDR(parts: SetPart[], modelName = 'LEGO Set'): string {
     const x = col * STUD;
     // Stack multiples vertically so duplicates don't overlap
     for (let i = 0; i < part.quantity; i++) {
-      lines.push(`1 ${colour} ${x} ${yOffset + i * PLATE_H} 0 ${ROT} 3024.dat`);
+      lines.push(`1 ${colour} ${x} ${yOffset + i * PLATE_H} 0 ${ROT} ${part.partNum}.dat`);
     }
     col++;
     yOffset = 0;

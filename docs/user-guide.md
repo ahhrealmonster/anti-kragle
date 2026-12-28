@@ -109,7 +109,9 @@ Collection data syncs to Supabase automatically:
 - Every 5 minutes in the background
 - Immediately on coming back online after being offline
 
-The **Sync** indicator in the sidebar shows current status (idle / syncing / error / offline). Click **Retry** on error to trigger a manual sync.
+The indicator in the sidebar shows **Backing up…**, **Backed up**, **Offline**, or **Backup failed** with a reason. **Backed up** means the last sync reached the cloud. Later edits go up with the next sync. Click **Retry** after a failure to sync again.
+
+Sets restored from the cloud appear in your lists as soon as the sync finishes.
 
 ## Export
 

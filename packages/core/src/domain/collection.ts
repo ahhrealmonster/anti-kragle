@@ -20,6 +20,25 @@ export function createOwnedItem(item: LegoCatalogItem, status: CollectionStatus)
   };
 }
 
+/**
+ * Put an item on a list, keeping what the user recorded if they already have it.
+ */
+export function addOrMoveItem(
+  existing: OwnedLegoItem | undefined,
+  item: LegoCatalogItem,
+  status: CollectionStatus,
+): OwnedLegoItem {
+  const fresh = createOwnedItem(item, status);
+  if (!existing) return fresh;
+
+  return {
+    ...existing,
+    status,
+    acquiredQuality: existing.acquiredQuality ?? fresh.acquiredQuality,
+    updatedAt: fresh.updatedAt,
+  };
+}
+
 export function summarizeCollection(items: OwnedLegoItem[]): CollectionSummary {
   return {
     collectionCount: items.filter((item) => item.status === 'collection').length,

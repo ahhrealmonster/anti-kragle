@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Barcode,
   Box,
@@ -12,19 +12,21 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  CloudCollection,
   CollectionStatus,
   ImportFormat,
   LegoCatalogItem,
   OwnedLegoItem,
   SetPart,
+  addOrMoveItem,
   collectionToCSV,
   collectionToJSON,
-  createOwnedItem,
   downloadBlob,
   enrichPartItems,
   findByBarcode,
   parseImportCSV,
   nowIso,
+  reconcileCollection,
   searchCatalog,
   seedCatalog,
   setConfig,
@@ -58,6 +60,16 @@ function formatCurrency(value: number): string {
 export function App() {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<OwnedLegoItem[]>(() => loadCollection());
+  // Scans, imports and syncs finish long after the render that started them, so
+  // they read and write the collection through this ref, not a stale `items`.
+  const latestItems = useRef(items);
+  const changeItems = useCallback((change: (current: OwnedLegoItem[]) => OwnedLegoItem[]) => {
+    latestItems.current = change(latestItems.current);
+    setItems(latestItems.current);
+  }, []);
+  const applyCloud = useCallback((cloud: CloudCollection) => {
+    changeItems((current) => reconcileCollection(current, cloud.items, cloud.tombstoneIds));
+  }, [changeItems]);
   const [activeView, setActiveView] = useState<ViewMode>('catalog');
   const [selectedItemId, setSelectedItemId] = useState<string>(seedCatalog[0]?.id ?? '');
   const [detailVisible, setDetailVisible] = useState(false);
@@ -78,7 +90,7 @@ export function App() {
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const { sessionReady, backupState, isAnonymous, linkEmail } = useAuth();
-  const { status: syncStatus, errorReason, triggerSync } = useSync(sessionReady);
+  const { status: syncStatus, errorReason, triggerSync } = useSync(sessionReady, applyCloud);
 
   // A live sync in progress/failed/offline takes precedence over the resting
   // backup state from useAuth; otherwise fall through to the session's state.
@@ -115,24 +127,29 @@ export function App() {
   const selectedItem = selectedOwnedItem ?? selectedCatalogItem;
   const visibleOwnedItems = items.filter((item) => item.status === activeView);
 
+  function findOwned(id: string) {
+    return latestItems.current.find((item) => item.id === id);
+  }
+
+  function saveItem(item: OwnedLegoItem) {
+    changeItems((current) => upsertOwnedItem(current, item));
+    enqueueMutation({ type: 'upsert', item });
+  }
+
   function addItem(item: LegoCatalogItem, status: CollectionStatus) {
-    const ownedItem = createOwnedItem(item, status);
-    setItems((currentItems) => upsertOwnedItem(currentItems, ownedItem));
-    enqueueMutation({ type: 'upsert', item: ownedItem });
+    saveItem(addOrMoveItem(findOwned(item.id), item, status));
     setSelectedItemId(item.id);
     setActiveView(status);
   }
 
   function updateSelectedItem(patch: Partial<OwnedLegoItem>) {
     if (!selectedOwnedItem) return;
-    const updatedItem = { ...selectedOwnedItem, ...patch, updatedAt: nowIso() };
-    setItems((currentItems) => upsertOwnedItem(currentItems, updatedItem));
-    enqueueMutation({ type: 'upsert', item: updatedItem });
+    saveItem({ ...selectedOwnedItem, ...patch, updatedAt: nowIso() });
   }
 
   function removeSelectedItem() {
     if (!selectedOwnedItem) return;
-    setItems((currentItems) => currentItems.filter((item) => item.id !== selectedOwnedItem.id));
+    changeItems((current) => current.filter((item) => item.id !== selectedOwnedItem.id));
     enqueueMutation({ type: 'delete', itemId: selectedOwnedItem.id, deletedAt: nowIso() });
     setActiveView('catalog');
   }
@@ -161,15 +178,20 @@ export function App() {
     }
   }
 
+  /** The file decides the list and the quantity; anything else the user recorded stays. */
   function applyImported(imported: OwnedLegoItem[]) {
-    setItems((current) => {
-      let next = current;
-      for (const item of imported) {
-        next = upsertOwnedItem(next, item);
-        enqueueMutation({ type: 'upsert', item });
-      }
-      return next;
-    });
+    for (const item of imported) {
+      const existing = findOwned(item.id);
+      saveItem(existing ? { ...addOrMoveItem(existing, item, item.status), quantity: item.quantity } : item);
+    }
+  }
+
+  /** Only the looked-up labels change: the item may have been edited or removed meanwhile. */
+  function applyPartDetails(enriched: OwnedLegoItem[]) {
+    for (const { id, name, theme, imageUrl } of enriched) {
+      const existing = findOwned(id);
+      if (existing) saveItem({ ...existing, name, theme, imageUrl, updatedAt: nowIso() });
+    }
   }
 
   /**
@@ -235,7 +257,7 @@ export function App() {
     // anything it could not resolve, so only genuinely updated rows are
     // re-queued for sync.
     const changed = enriched.filter((item, i) => item !== imported[i]);
-    if (changed.length > 0) applyImported(changed);
+    applyPartDetails(changed);
 
     const named = changed.length === 1 ? 'part' : 'parts';
     setImportMessage(

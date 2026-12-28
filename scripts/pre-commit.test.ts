@@ -20,6 +20,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const hookSource = join(dirname(fileURLToPath(import.meta.url)), '..', '.githooks', 'pre-commit');
 
+// Git tells hooks which repo they run for through GIT_DIR and friends. When this
+// suite runs from the real pre-commit hook in a linked worktree, those override
+// `cwd`, and the fixture below commits to the real repo and rewrites its config.
+for (const name of execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf-8' }).split('\n')) {
+  if (name) delete process.env[name];
+}
+
 let workdir: string | undefined;
 
 interface CommitResult {
