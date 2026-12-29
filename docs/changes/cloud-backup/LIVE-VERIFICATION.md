@@ -18,6 +18,7 @@ Record results in the table at the bottom.
 - [ ] **A4. Confirm RLS is present** (should already be, no change needed): Dashboard → **Database → Policies** → `user_collection` has `USING (auth.uid() = user_id)`.
 - [ ] **A5. Local env.** In `apps/web`, ensure `.env` has `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` pointing at this project (no `.env` exists yet — create one). Start the app: `npm run web:dev` (Vite, default `http://localhost:5173`). Open **DevTools → Console + Application/Storage** and keep the **Supabase Dashboard → SQL Editor** handy.
 - [ ] **A6. Deploy env (for production, not just local verification).** The same `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` must be set in the **deploy environment** (Netlify build settings) — they are baked in at build time, so a deploy missing them ships a non-functional backup. Confirm they're present in the Netlify site's environment variables and trigger a rebuild if you add them.
+- [ ] **A7. Apply every migration in `supabase/migrations/`.** Without `20261228000000_backup_writes.sql` every save is rejected and Part C fails. It adds a unique rule on `user_collection (item_id, user_id)` and stops without changing anything if duplicates exist. Check first: `select item_id, user_id, count(*) from user_collection group by 1, 2 having count(*) > 1;` should return no rows.
 
 > Handy SQL (SQL Editor): recent collection rows —
 > `select user_id, count(*) from user_collection group by user_id order by 2 desc;`
@@ -36,7 +37,7 @@ Record results in the table at the bottom.
 ## Part C — SC2: sync actually persists (the core proof)
 
 - [ ] **C1.** Add a set to your collection in the UI (search → add), and note its set number.
-- [ ] **C2.** In SQL Editor: `select set_number, user_id, updated_at from user_collection order by updated_at desc limit 5;`
+- [ ] **C2.** In SQL Editor: `select item_id, user_id, updated_at from user_collection order by updated_at desc limit 5;`
   Expected: a row for the set you just added, whose `user_id` equals the anon user's id from B1.
 - [ ] **C3.** Edit a field on that set (e.g. condition/location). Re-query — `updated_at` advanced and the field persisted. *(This is the criterion that was silently broken before this feature — confirm it's real now.)*
 

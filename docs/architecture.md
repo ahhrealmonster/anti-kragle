@@ -80,7 +80,7 @@ sequenceDiagram
   UI->>Rebrickable: searchRebrickable()
   Rebrickable-->>UI: LegoCatalogItem[]
   Browser->>UI: Add or edit item
-  UI->>Domain: createOwnedItem() / upsertOwnedItem()
+  UI->>Domain: addOrMoveItem() / upsertOwnedItem()
   UI->>Supabase: syncCollectionToCloud() (queued, every 5m)
 ```
 
@@ -113,7 +113,7 @@ These are the **only** auth surface the web app may touch, and it reaches them e
 
 `LegoCatalogItem` — catalog data:
 
-- `id`, `type` (set | minifig), `number`, `name`, `theme`, `year`
+- `id`, `type` (set | minifig | part), `number`, `name`, `theme`, `year`
 - `pieceCount`, `retired`, `estimatedValue`, `imageUrl`, `barcode?`
 
 `OwnedLegoItem` extends `LegoCatalogItem` with ownership tracking:
@@ -138,6 +138,10 @@ These are the **only** auth surface the web app may touch, and it reaches them e
 **Local:** `brick-ledger.collection.v1` in localStorage. Validated with `isOwnedLegoItem()` on load.
 
 **Cloud:** Supabase `user_collection` table, RLS-enforced per user. Sync queue (`brick-ledger.sync-queue.v1`) drains every 5 minutes or on reconnect.
+
+Each sync reads the cloud, merges it into the App's live state through the `applyCloud` callback, then sends the queue. `reconcile()` never writes localStorage itself, because the App would overwrite it on the next edit. Queued changes win over the cloud copy. A failed read or a missing session throws, so the queue is kept and the status shows an error.
+
+`user_collection.item_id` references `catalog_cache`, so a save inserts missing catalog rows first. Existing catalog rows are shared by all users and are never updated from the app.
 
 **Parts cache:** Supabase `set_parts` table — lazy-fetched per set on first parts-list view.
 

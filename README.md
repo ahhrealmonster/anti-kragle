@@ -35,16 +35,17 @@ Open `http://localhost:5173/`.
 
 ```bash
 npm run web:build    # production build
-npm test             # all tests (198 core + 57 web)
+npm test             # all tests
 npm run typecheck    # TypeScript across all packages
 ```
 
 ## Hosted Supabase Setup (Cloud Backup)
 
-Cloud backup runs on an **anonymous** Supabase session by default (zero login friction), with an optional email magic-link upgrade to secure the backup. Two settings must be configured on the **hosted** Supabase project before backup and account-linking work in production:
+Cloud backup runs on an **anonymous** Supabase session by default (zero login friction), with an optional email magic-link upgrade to secure the backup. The **hosted** Supabase project needs three things before backup and account-linking work in production:
 
 1. **Enable anonymous sign-ins.** In the Supabase dashboard under **Authentication → Sign In / Providers**, turn on **Allow anonymous sign-ins** (equivalent to `enable_anonymous_sign_ins = true` in the local `supabase/config.toml`). Without this, `ensureAnonymousSession()` fails and the app runs local-only with `backupState === 'error'`.
 2. **Configure the auth redirect URL.** Under **Authentication → URL Configuration**, add the deployed app URL to **Redirect URLs** so the magic link returns to a page the app handles. On return the client detects the session in the URL and completes account-linking, flipping `isAnonymous` to `false` while preserving the same `uid`.
+3. **Apply every migration in `supabase/migrations/`.** Without `20261228000000_backup_writes.sql`, Postgres rejects every save and the app shows "Backup failed".
 
 ## Normal Usage Example
 

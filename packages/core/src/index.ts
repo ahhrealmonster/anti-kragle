@@ -27,5 +27,5 @@ export {
   getSetParts,
   cacheSetParts,
 } from './services/supabase';
-export type { SessionResult, LinkResult } from './services/supabase';
+export type { CloudCollection, SessionResult, LinkResult } from './services/supabase';
 export * from './infrastructure/download';

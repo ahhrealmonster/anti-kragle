@@ -364,7 +364,7 @@ describe('Supabase Service', () => {
         id: 'set-10305',
         piece_count: 4514,
         image_url: 'http://example.com/10305.jpg',
-      }));
+      }), { onConflict: 'id', ignoreDuplicates: true });
     });
 
     it('logs error but does not throw when upsert fails', async () => {
@@ -438,10 +438,35 @@ describe('Supabase Service', () => {
       expect(item?.updatedAt).toBe('2024-01-01T00:00:00.000Z');
     });
 
-    it('returns null when query returns an error', async () => {
+    it('throws when the query returns an error, so it cannot pass for a backup', async () => {
       const client = makeMockClient({ data: null, error: { message: 'DB error' } });
       client.auth.getUser.mockResolvedValueOnce({ data: { user: { id: 'user-123' } }, error: null });
+      await expect(loadCollectionFromCloud()).rejects.toThrow('DB error');
+    });
+
+    it('throws when the user lookup fails for any reason but a missing session', async () => {
+      const client = makeMockClient();
+      client.auth.getUser.mockResolvedValueOnce({
+        data: { user: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch failed' },
+      });
+      await expect(loadCollectionFromCloud()).rejects.toThrow('fetch failed');
+    });
+
+    it('returns null when there is no session', async () => {
+      const client = makeMockClient();
+      client.auth.getUser.mockResolvedValueOnce({
+        data: { user: null }, error: { name: 'AuthSessionMissingError', message: 'Auth session missing!' },
+      });
       expect(await loadCollectionFromCloud()).toBeNull();
+    });
+
+    // Same trap as acquired_quality: storage rejects a null barcode, so the
+    // restored item would vanish on the next reload.
+    it('maps a NULL barcode to undefined, not null', async () => {
+      const row = { ...collectionRow, catalog_cache: { ...catalogRow, barcode: null } };
+      const client = makeMockClient({ data: [row], error: null });
+      client.auth.getUser.mockResolvedValueOnce({ data: { user: { id: 'user-123' } }, error: null });
+      expect((await loadCollectionFromCloud())?.items[0].barcode).toBeUndefined();
     });
 
     // SEC: missing_parts_list must survive round-trip through cloud
@@ -475,9 +500,9 @@ describe('Supabase Service', () => {
       expect(createClient).not.toHaveBeenCalled();
     });
 
-    it('returns early when user is not authenticated', async () => {
+    it('throws when user is not authenticated, so the caller keeps its queue', async () => {
       const client = makeMockClient();
-      await syncCollectionToCloud([{ type: 'upsert', item: ownedItem }]);
+      await expect(syncCollectionToCloud([{ type: 'upsert', item: ownedItem }])).rejects.toThrow('not signed in');
       expect(client.upsert).not.toHaveBeenCalled();
     });
 

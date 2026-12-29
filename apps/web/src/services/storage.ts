@@ -6,7 +6,7 @@ import type { OwnedLegoItem } from '@anti-kragle/core';
 // reading a key nobody writes — green, and asserting nothing.
 export const storageKey = 'brick-ledger.collection.v1';
 
-const itemTypes = ['set', 'minifig'];
+const itemTypes = ['set', 'minifig', 'part'];
 const collectionStatuses = ['collection', 'wishlist'];
 const acquisitionQualities = [
   'new',

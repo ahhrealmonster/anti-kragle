@@ -137,7 +137,7 @@ function mapRowToItem(data: any): LegoCatalogItem {
     retired: data.retired ?? false,
     estimatedValue: data.estimated_value ?? 0,
     imageUrl: data.image_url,
-    barcode: data.barcode,
+    barcode: data.barcode ?? undefined,
   };
 }
 
@@ -154,7 +154,8 @@ function mapRowToOwnedItem(row: any): OwnedLegoItem {
     retired: catalog.retired ?? false,
     estimatedValue: catalog.estimated_value ?? 0,
     imageUrl: catalog.image_url,
-    barcode: catalog.barcode,
+    // NULL here has the same effect as in acquiredQuality below.
+    barcode: catalog.barcode ?? undefined,
     status: row.status,
     // `?? undefined` is load-bearing: the column is NULL for wishlist items, and
     // the type declares this optional, not nullable. Passing NULL through as
@@ -207,11 +208,12 @@ export async function getCachedItemByBarcode(barcode: string): Promise<LegoCatal
   return mapRowToItem(data);
 }
 
-export async function cacheCatalogItem(item: LegoCatalogItem) {
-  const supabase = getClient();
-  if (!supabase) return;
+// The catalog is shared by every user, so its policies allow inserts but not
+// updates. Without ignoreDuplicates, saving a known item is rejected.
+const CATALOG_INSERT = { onConflict: 'id', ignoreDuplicates: true };
 
-  const { error } = await supabase.from('catalog_cache').upsert({
+function mapItemToCatalogRow(item: LegoCatalogItem) {
+  return {
     id: item.id,
     type: item.type,
     number: item.number,
@@ -223,7 +225,16 @@ export async function cacheCatalogItem(item: LegoCatalogItem) {
     estimated_value: item.estimatedValue,
     image_url: item.imageUrl,
     barcode: item.barcode,
-  });
+  };
+}
+
+export async function cacheCatalogItem(item: LegoCatalogItem) {
+  const supabase = getClient();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from('catalog_cache')
+    .upsert(mapItemToCatalogRow(item), CATALOG_INSERT);
 
   if (error) {
     console.error(`Failed to cache catalog item ${item.id}:`, error.message);
@@ -234,11 +245,21 @@ export async function cacheCatalogItem(item: LegoCatalogItem) {
  * Collection Sync Services
  */
 
-export async function loadCollectionFromCloud(): Promise<{ items: OwnedLegoItem[]; tombstoneIds: string[] } | null> {
+export interface CloudCollection {
+  items: OwnedLegoItem[];
+  tombstoneIds: string[];
+}
+
+/**
+ * Returns `null` only when there is no cloud session to read from. A failed read
+ * throws, so a caller cannot mistake it for an empty or finished backup.
+ */
+export async function loadCollectionFromCloud(): Promise<CloudCollection | null> {
   const supabase = getClient();
   if (!supabase) return null;
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError && userError.name !== 'AuthSessionMissingError') throw new Error(userError.message);
   if (!user) return null;
 
   const { data, error } = await supabase
@@ -246,7 +267,7 @@ export async function loadCollectionFromCloud(): Promise<{ items: OwnedLegoItem[
     .select('*, catalog_cache!item_id(*)')
     .eq('user_id', user.id);
 
-  if (error || !data) return null;
+  if (error) throw new Error(error.message);
 
   const items = (data as any[])
     .filter(row => !row.deleted_at)
@@ -265,12 +286,24 @@ export async function syncCollectionToCloud(queue: SyncQueueEntry[]): Promise<vo
   if (!supabase) return;
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return;
+  // Returning here would let the caller drop a queue that was never sent.
+  if (!user) throw new Error('not signed in');
 
   const upsertEntries = queue.filter((e): e is Extract<SyncQueueEntry, { type: 'upsert' }> => e.type === 'upsert');
   const deleteEntries = queue.filter((e): e is Extract<SyncQueueEntry, { type: 'delete' }> => e.type === 'delete');
 
   if (upsertEntries.length > 0) {
+    // user_collection.item_id references catalog_cache, and nothing else saves
+    // built-in, imported or offline-added items there.
+    const { error: catalogError } = await supabase
+      .from('catalog_cache')
+      .upsert(upsertEntries.map(e => mapItemToCatalogRow(e.item)), CATALOG_INSERT);
+
+    if (catalogError) {
+      console.error('Cloud catalog error:', catalogError.message);
+      throw catalogError;
+    }
+
     const rows = upsertEntries.map(e => ({
       item_id: e.item.id,
       user_id: user.id,

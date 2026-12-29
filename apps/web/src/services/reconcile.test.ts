@@ -2,13 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@anti-kragle/core', () => ({
   loadCollectionFromCloud: vi.fn(),
-  reconcileCollection: vi.fn((_local, items) => items),
   syncCollectionToCloud: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('./storage', () => ({
-  loadCollection: vi.fn(() => []),
-  saveCollection: vi.fn(),
 }));
 
 import { loadCollectionFromCloud, syncCollectionToCloud } from '@anti-kragle/core';
@@ -16,6 +10,7 @@ import type { OwnedLegoItem, SyncQueueEntry } from '@anti-kragle/core';
 import { reconcile } from './reconcile';
 import { enqueueMutation, loadSyncQueue, saveSyncQueue } from './syncQueue';
 
+const applyCloud = vi.fn();
 const mockLoadFromCloud = vi.mocked(loadCollectionFromCloud);
 const mockSyncToCloud = vi.mocked(syncCollectionToCloud);
 
@@ -52,8 +47,8 @@ describe('reconcile single-flight guard', () => {
     mockLoadFromCloud.mockReturnValueOnce(d.promise);
 
     // Two concurrent triggers (interval + online + manual can overlap).
-    const first = reconcile();
-    const second = reconcile();
+    const first = reconcile(applyCloud);
+    const second = reconcile(applyCloud);
 
     // Both callers share the same in-flight promise.
     expect(first).toBe(second);
@@ -70,10 +65,10 @@ describe('reconcile single-flight guard', () => {
   it('resets the guard so a later reconcile runs again', async () => {
     mockLoadFromCloud.mockResolvedValue({ items: [], tombstoneIds: [] } as never);
 
-    await reconcile();
+    await reconcile(applyCloud);
     expect(mockLoadFromCloud).toHaveBeenCalledTimes(1);
 
-    await reconcile();
+    await reconcile(applyCloud);
     expect(mockLoadFromCloud).toHaveBeenCalledTimes(2);
   });
 });
@@ -89,7 +84,7 @@ describe('reconcile preserves during-sync mutations (S1)', () => {
       enqueueMutation({ type: 'upsert', item: makeOwnedItem('a', '2024-02-02T00:00:00.000Z') });
     });
 
-    await reconcile();
+    await reconcile(applyCloud);
 
     const queue = loadSyncQueue();
     // The during-sync mutation must survive; the synced snapshot must be gone.
@@ -105,7 +100,7 @@ describe('reconcile preserves during-sync mutations (S1)', () => {
     ]);
     mockLoadFromCloud.mockResolvedValue({ items: [], tombstoneIds: [] } as never);
 
-    await reconcile();
+    await reconcile(applyCloud);
 
     expect(loadSyncQueue()).toHaveLength(0);
   });
