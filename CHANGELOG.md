@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- **Cloud backup is tested end to end.** A Playwright journey runs the real app against a local Supabase built from `supabase/migrations`, and checks the database at each step: an anonymous session starts, an added set is saved under it, a reload keeps it, and a collection cleared from the browser comes back. `canary verify` runs it on every PR that touches the journey, and on `main`. Securing the backup by email isn't covered, because it needs a real inbox.
+
 ### Fixed
 
 - **Wishlist items no longer disappear on reload.** `createOwnedItem` omits `acquiredQuality` for wishlist items and the field is optional on `OwnedLegoItem`, but storage validation required it — so every wishlist item was silently discarded by `loadCollection()`. The same item restored from the cloud hit the same fate, because a NULL `acquired_quality` column was mapped through as `null` rather than `undefined`. Both paths fixed; a present-but-invalid value is still rejected.

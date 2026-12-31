@@ -23,6 +23,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@postgres-language-server/cli": "^0.24.0",
+    "canary-test-cli": "^12.1.0",
     "csv-parse": "^5.6.0",
     "dotenv": "^16.4.0",
     "markdownlint-cli": "^0.48.0",
