@@ -14,6 +14,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // Playwright's journey tests live in tests/ and run against a real Supabase.
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
     // Pinned deliberately, not inherited. These are vitest defaults today, and
     // the suite's correctness depends on them: running with `--no-isolate`
     // (the usual "speed up CI" knob) fails 4 tests here and 19 in core, because

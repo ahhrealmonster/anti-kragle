@@ -1,0 +1,51 @@
+{
+  "schema": "canary.coverage-config/1",
+  "journeys": [
+    {
+      "id": "cloud-backup",
+      "critical": true,
+      "paths": [
+        "apps/web/tests/cloud-backup.spec.ts",
+        "apps/web/playwright.config.ts",
+        "apps/web/src/app/App.tsx",
+        "apps/web/src/hooks/useAuth.ts",
+        "apps/web/src/hooks/useSync.ts",
+        "apps/web/src/services/reconcile.ts",
+        "apps/web/src/services/syncQueue.ts",
+        "apps/web/src/services/storage.ts",
+        "apps/web/src/components/SyncStatus.tsx",
+        "apps/web/src/components/ItemList.tsx",
+        "packages/core/src/services/supabase.ts",
+        "packages/core/src/domain/sync.ts",
+        "packages/core/src/config.ts",
+        "apps/web/src/app/index.tsx",
+        "packages/core/src/index.ts",
+        "packages/core/src/domain/collection.ts",
+        "packages/core/src/types/lego.ts",
+        "supabase/**"
+      ]
+    }
+  ],
+  "verify": {
+    "command": [
+      "node",
+      "node_modules/@playwright/test/cli.js",
+      "test",
+      "--config",
+      "apps/web/playwright.config.ts"
+    ],
+    "report": "apps/web/test-results/journeys.json",
+    "ranAgainst": "live",
+    "env": [
+      "SUPABASE_URL",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ],
+    "minutes": 10,
+    "unrelated": [
+      "*.md",
+      "docs/**",
+      "agents/**"
+    ]
+  }
+}
