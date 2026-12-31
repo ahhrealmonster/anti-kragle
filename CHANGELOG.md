@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **"Backed up" no longer shows before a change is saved.** Adding, editing or removing a set used to wait up to 5 minutes for the next sync, while the status said "Backed up". A change is now sent about a second after it's made, and the status shows "Backing up…" until it's saved. A change made during a sync goes out right after it. The status also stays on "Backing up…" until the first sync after load finishes, instead of showing "Backed up" as soon as the session starts.
 - **Wishlist items no longer disappear on reload.** `createOwnedItem` omits `acquiredQuality` for wishlist items and the field is optional on `OwnedLegoItem`, but storage validation required it — so every wishlist item was silently discarded by `loadCollection()`. The same item restored from the cloud hit the same fate, because a NULL `acquired_quality` column was mapped through as `null` rather than `undefined`. Both paths fixed; a present-but-invalid value is still rejected.
 
 ### Changed (Tooling)

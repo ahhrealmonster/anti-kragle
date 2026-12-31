@@ -92,13 +92,15 @@ test.describe('cloud backup', () => {
     await page.getByTestId(`item-add-${SET_ID}`).click();
     await expect(page.getByRole('button', { name: 'Collection', exact: true })).toHaveClass(/active/);
 
-    // The app sends queued changes when it loads, when it comes back online and
-    // every five minutes. A reload is the quickest of those a visitor can do.
-    await page.reload();
+    // Until the change is sent, the status must not claim a backup.
+    await expect(page.getByTestId('backup-status-backingup')).toBeVisible();
+    await expect(page.getByTestId('backup-status-done')).toHaveCount(0);
 
+    // No reload: the change has to go out on its own, soon after it's made.
     await expect
-      .poll(() => savedRows(userId), { timeout: 15_000 })
+      .poll(() => savedRows(userId), { timeout: 10_000 })
       .toEqual([{ item_id: SET_ID, user_id: userId, status: 'collection' }]);
+    await expectSynced(page);
   });
 
   test('SC3: a reload keeps the same session', async () => {

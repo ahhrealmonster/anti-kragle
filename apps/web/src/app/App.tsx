@@ -90,10 +90,14 @@ export function App() {
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const { sessionReady, backupState, isAnonymous, linkEmail } = useAuth();
-  const { status: syncStatus, errorReason, triggerSync } = useSync(sessionReady, applyCloud);
+  const { status: syncStatus, errorReason, synced, triggerSync, changeMade } = useSync(
+    sessionReady,
+    applyCloud,
+  );
 
   // A live sync in progress/failed/offline takes precedence over the resting
-  // backup state from useAuth; otherwise fall through to the session's state.
+  // backup state from useAuth. A session alone isn't a backup: until the first
+  // sync finishes, show it as still backing up.
   const derivedBackupState =
     syncStatus === 'syncing'
       ? 'backing-up'
@@ -101,7 +105,9 @@ export function App() {
         ? 'error'
         : syncStatus === 'offline'
           ? 'offline'
-          : backupState;
+          : backupState === 'backed-up' && !synced
+            ? 'backing-up'
+            : backupState;
 
   useEffect(() => {
     saveCollection(items);
@@ -134,6 +140,7 @@ export function App() {
   function saveItem(item: OwnedLegoItem) {
     changeItems((current) => upsertOwnedItem(current, item));
     enqueueMutation({ type: 'upsert', item });
+    changeMade();
   }
 
   function addItem(item: LegoCatalogItem, status: CollectionStatus) {
@@ -151,6 +158,7 @@ export function App() {
     if (!selectedOwnedItem) return;
     changeItems((current) => current.filter((item) => item.id !== selectedOwnedItem.id));
     enqueueMutation({ type: 'delete', itemId: selectedOwnedItem.id, deletedAt: nowIso() });
+    changeMade();
     setActiveView('catalog');
   }
 
