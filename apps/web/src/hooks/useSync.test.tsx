@@ -95,3 +95,112 @@ describe('useSync typed error surfacing (SC7)', () => {
     expect(result.current.errorReason).toBe('unknown');
   });
 });
+
+describe('useSync synced flag', () => {
+  it('is false until the first sync finishes', async () => {
+    let finish!: () => void;
+    mockReconcile.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { result } = renderHook(() => useSync(true, applyCloud));
+    await waitFor(() => expect(result.current.status).toBe('syncing'));
+    expect(result.current.synced).toBe(false);
+    await act(async () => finish());
+    expect(result.current.synced).toBe(true);
+  });
+
+  it('stays false when the first sync fails', async () => {
+    mockReconcile.mockRejectedValueOnce(new Error('network'));
+    const { result } = renderHook(() => useSync(true, applyCloud));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.synced).toBe(false);
+  });
+});
+
+describe('useSync sends a change soon after it is made (issue 40)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function readyHook() {
+    const hook = renderHook(() => useSync(true, applyCloud));
+    // "idle" is also the starting value, so wait for the first sync to finish.
+    await waitFor(() => expect(hook.result.current.synced).toBe(true));
+    expect(hook.result.current.status).toBe('idle');
+    mockReconcile.mockClear();
+    return hook;
+  }
+
+  it('shows syncing as soon as a change is made, not "idle"', async () => {
+    const { result } = await readyHook();
+    act(() => result.current.changeMade());
+    expect(result.current.status).toBe('syncing');
+  });
+
+  it('sends the change after a short pause, not on the 5 minute timer', async () => {
+    const { result } = await readyHook();
+    vi.useFakeTimers();
+    act(() => result.current.changeMade());
+    expect(mockReconcile).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('sends a burst of changes in one run', async () => {
+    const { result } = await readyHook();
+    vi.useFakeTimers();
+    act(() => {
+      result.current.changeMade();
+      result.current.changeMade();
+      result.current.changeMade();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs again when a change is made while a send is in flight', async () => {
+    const { result } = await readyHook();
+    let finishFirst!: () => void;
+    mockReconcile.mockImplementationOnce(() => new Promise<void>((resolve) => (finishFirst = resolve)));
+    // Return nothing: an act callback that returns the pending promise becomes
+    // an async act that never ends, and React holds back the state updates.
+    act(() => {
+      void result.current.triggerSync();
+    });
+    await waitFor(() => expect(mockReconcile).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    act(() => result.current.changeMade());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    // Still busy with the first send, so the second hasn't started.
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('syncing');
+
+    await act(async () => {
+      finishFirst();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mockReconcile).toHaveBeenCalledTimes(2);
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('stays offline and sends nothing while offline', async () => {
+    const { result } = await readyHook();
+    setOnline(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    vi.useFakeTimers();
+    act(() => result.current.changeMade());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(result.current.status).toBe('offline');
+    expect(mockReconcile).not.toHaveBeenCalled();
+  });
+});
